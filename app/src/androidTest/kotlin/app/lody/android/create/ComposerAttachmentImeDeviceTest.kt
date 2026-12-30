@@ -7,14 +7,23 @@ import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.core.view.ViewCompat
@@ -29,6 +38,9 @@ import app.lody.android.diagnostics.ComposerMotionProbeActivity
 import app.lody.android.diagnostics.CreateSessionProbeActivity
 import app.lody.android.home.LocalLodyWindowMetrics
 import app.lody.android.home.LodyWindowMetrics
+import app.lody.android.navigation.BackGestureContent
+import app.lody.android.navigation.pushTransition
+import app.lody.android.navigation.rememberBackGesture
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -256,6 +268,89 @@ class ComposerAttachmentImeDeviceTest {
             moveTo(compact)
             instrumentation.sendStringSync("y")
             awaitEditorTextContains("draftxy")
+        }
+    }
+
+    @Test fun focusedChatComposerInsideScaffoldSurvivesCompactAndSplitMove() {
+        val compact = LodyWindowMetrics(640f, 960f)
+        val split = LodyWindowMetrics(960f, 640f)
+        var metrics by mutableStateOf(compact)
+        ActivityScenario.launch(ComposerMotionProbeActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    LodyTheme {
+                        // Mirror HomeActivity + ChatScreen: Scaffold + SharedTransitionLayout
+                        // inside movableContentOf moving between BackGestureContent and Row.
+                        val pane = remember {
+                            movableContentOf {
+                                var draft by remember { mutableStateOf(TextFieldValue()) }
+                                Box(Modifier.fillMaxSize()) {
+                                    Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0)) { padding ->
+                                        Box(
+                                            Modifier
+                                                .fillMaxSize()
+                                                .padding(padding)
+                                                .consumeWindowInsets(padding)
+                                                .imePadding(),
+                                        ) {
+                                            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                                                ChatComposer(
+                                                    prompt = draft, onPromptChange = { draft = it }, onFocusChange = {},
+                                                    enabled = true, agentCliType = "builtin", agentType = "codex",
+                                                    roleEmoji = null, roleName = null, agentName = "Codex", face = emptyList(),
+                                                    mode = null, modeLabel = null, plan = false, fast = false, onRunConfig = {},
+                                                    stoppable = false, stopping = false, attachments = emptyList(),
+                                                    onPickPhotos = {}, onPickFiles = {}, onRemoveAttachment = {},
+                                                    onSend = {}, onStop = {},
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        CompositionLocalProvider(LocalLodyWindowMetrics provides metrics) {
+                            if (metrics.layout.isRegular) {
+                                Row(Modifier.fillMaxSize()) { pane() }
+                            } else {
+                                val back = rememberBackGesture(
+                                    enabled = true,
+                                    pages = { "session-1" to "home" },
+                                    onBack = {},
+                                )
+                                BackGestureContent(
+                                    "session-1",
+                                    back,
+                                    isRoot = { it == "home" },
+                                    modifier = Modifier.fillMaxSize(),
+                                    transitionSpec = { pushTransition(popping = false) },
+                                    label = "session-navigation",
+                                ) { _ ->
+                                    pane()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            tap(awaitEditor())
+            awaitImeVisible(scenario)
+            instrumentation.sendStringSync("hello")
+            awaitEditorTextContains("hello")
+
+            fun moveTo(target: LodyWindowMetrics) {
+                scenario.onActivity { metrics = target }
+                instrumentation.uiAutomation.waitForIdle(500, 10_000)
+                assertTrue("Editor lost focus in ${target.layout}", awaitEditor().isFocused)
+                awaitImeVisible(scenario)
+            }
+
+            moveTo(split)
+            instrumentation.sendStringSync("a")
+            awaitEditorTextContains("helloa")
+            moveTo(compact)
+            instrumentation.sendStringSync("b")
+            awaitEditorTextContains("helloab")
         }
     }
 

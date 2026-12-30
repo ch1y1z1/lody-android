@@ -4635,7 +4635,23 @@ internal fun ChatComposer(
         ),
         label = "composer-surface-alpha",
     )
-    androidx.compose.animation.SharedTransitionLayout {
+    val fieldScrollState = rememberScrollState()
+    LaunchedEffect(expanded) {
+        if (!expanded && fieldScrollState.value != 0) {
+            fieldScrollState.scrollTo(0)
+        }
+    }
+    // Home moves the conversation between compact and split hosts via movableContentOf.
+    // Moving a live SharedTransitionLayout (LookaheadScope) or a focused BasicTextField
+    // across hosts can hit detached-node crashes (LookaheadPassDelegate / MagnifierNode).
+    // Remount the SharedTransitionLayout subtree on host switches while keeping the draft,
+    // focus state, and scroll state hoisted above.
+    key(app.lody.android.home.LocalLodyWindowMetrics.current.layout.isRegular) {
+        val restoreFocus = remember { focused }
+        LaunchedEffect(Unit) {
+            if (restoreFocus && active) focusRequester.requestFocus()
+        }
+        androidx.compose.animation.SharedTransitionLayout {
         Column(
             Modifier
                 .padding(horizontal = LodyLayout.screenPaddingX, vertical = LodySpacing.sm)
@@ -4683,12 +4699,6 @@ internal fun ChatComposer(
                     active && !isQueueEditing && prompt.text.isEmpty() && prompt.composition == null
                 }
                 val showCollapsedPreview = !expanded && prompt.text.isNotEmpty()
-                val fieldScrollState = rememberScrollState()
-                LaunchedEffect(expanded) {
-                    if (!expanded && fieldScrollState.value != 0) {
-                        fieldScrollState.scrollTo(0)
-                    }
-                }
                 var fieldLayout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
                 var previewLayout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
                 val bodyLineHeight = with(density) {
@@ -4785,33 +4795,24 @@ internal fun ChatComposer(
                             }
                         }
                     }
-                    // Home moves the conversation between compact and split hosts. Compose
-                    // updates a focused field's magnifier while its node is detached on a move.
-                    // Remount just the editor, keeping its TextFieldValue and scroll state above.
-                    key(app.lody.android.home.LocalLodyWindowMetrics.current.layout.isRegular) {
-                        val restoreFocus = remember { focused }
-                        LaunchedEffect(Unit) {
-                            if (restoreFocus && active) focusRequester.requestFocus()
-                        }
-                        BasicTextField(
-                            value = prompt,
-                            visualTransformation = referencePresentation,
-                            onValueChange = onPromptChange,
-                            onTextLayout = { fieldLayout = it },
-                            enabled = active,
-                            textStyle = type.body.copy(color = colors.textPrimary),
-                            cursorBrush = SolidColor(colors.accentDefault),
-                            minLines = if (editing) 3 else 1,
-                            maxLines = Int.MAX_VALUE,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(focusRequester)
-                                .onFocusChanged { focused = it.isFocused; onFocusChange(it.isFocused) }
-                                .padding(horizontal = LodySpacing.sm)
-                                .semantics { contentDescription = placeholder },
-                            decorationBox = decoration,
-                        )
-                    }
+                    BasicTextField(
+                        value = prompt,
+                        visualTransformation = referencePresentation,
+                        onValueChange = onPromptChange,
+                        onTextLayout = { fieldLayout = it },
+                        enabled = active,
+                        textStyle = type.body.copy(color = colors.textPrimary),
+                        cursorBrush = SolidColor(colors.accentDefault),
+                        minLines = if (editing) 3 else 1,
+                        maxLines = Int.MAX_VALUE,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester)
+                            .onFocusChanged { focused = it.isFocused; onFocusChange(it.isFocused) }
+                            .padding(horizontal = LodySpacing.sm)
+                            .semantics { contentDescription = placeholder },
+                        decorationBox = decoration,
+                    )
                 }
                 androidx.compose.animation.AnimatedVisibility(
                     !expanded,
@@ -4920,6 +4921,7 @@ internal fun ChatComposer(
                     Send()
                 }
             }
+        }
         }
     }
 }
