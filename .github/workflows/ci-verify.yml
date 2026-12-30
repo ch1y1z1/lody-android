@@ -11,6 +11,7 @@ jobs:
     outputs:
       target_ref: ${{ steps.cfg.outputs.target_ref }}
       safe_ref: ${{ steps.cfg.outputs.safe_ref }}
+      run_unit: ${{ steps.cfg.outputs.run_unit }}
       run_emulator: ${{ steps.cfg.outputs.run_emulator }}
       emulator_test_class: ${{ steps.cfg.outputs.emulator_test_class }}
       unit_test_filter: ${{ steps.cfg.outputs.unit_test_filter }}
@@ -27,6 +28,7 @@ jobs:
           echo "target_ref=${TARGET_REF}" >> "$GITHUB_OUTPUT"
           SAFE_REF="$(echo "${TARGET_REF}" | sed 's/[^A-Za-z0-9._-]/-/g')"
           echo "safe_ref=${SAFE_REF}" >> "$GITHUB_OUTPUT"
+          echo "run_unit=${RUN_UNIT:-true}" >> "$GITHUB_OUTPUT"
           echo "run_emulator=${RUN_EMULATOR:-false}" >> "$GITHUB_OUTPUT"
           echo "emulator_test_class=${EMULATOR_TEST_CLASS:-app.lody.android.create.ComposerAttachmentImeDeviceTest}" >> "$GITHUB_OUTPUT"
           echo "unit_test_filter=${UNIT_TEST_FILTER:-}" >> "$GITHUB_OUTPUT"
@@ -37,6 +39,7 @@ jobs:
 
   unit-and-lint:
     needs: read-config
+    if: needs.read-config.outputs.run_unit == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -217,7 +220,7 @@ jobs:
           profile: pixel_6
           disable-animations: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: adb shell settings put secure show_ime_with_hard_keyboard 1 && cd lody/apps/mobile/android && GRADLE_OPTS='-Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"' ./gradlew --no-daemon --stacktrace :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=${{ needs.read-config.outputs.emulator_test_class }}
+          script: adb shell settings put secure show_ime_with_hard_keyboard 1 && adb logcat -c && cd lody/apps/mobile/android && (GRADLE_OPTS='-Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"' ./gradlew --no-daemon --stacktrace :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=${{ needs.read-config.outputs.emulator_test_class }}; RC=$?; adb logcat -b crash -d > app/build/crash-logcat.txt || true; exit $RC)
 
       - name: Upload emulator test results
         if: always()
@@ -227,5 +230,6 @@ jobs:
           path: |
             lody/apps/mobile/android/app/build/outputs/androidTest-results/connected/debug/
             lody/apps/mobile/android/app/build/reports/androidTests/connected/debug/
+            lody/apps/mobile/android/app/build/crash-logcat.txt
           if-no-files-found: warn
           retention-days: 7
