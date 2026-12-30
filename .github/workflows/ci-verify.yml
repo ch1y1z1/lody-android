@@ -5,10 +5,6 @@ on:
     branches:
       - 'ci/runner'
 
-concurrency:
-  group: android-ci-verify-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   read-config:
     runs-on: ubuntu-latest
@@ -96,7 +92,7 @@ jobs:
           npm ci
           npm test
 
-      - name: Run Gradle unit tests, assemble Debug & M3E APKs, and Lint
+      - name: Run Gradle unit tests, assemble Debug APK, and Lint
         working-directory: lody/apps/mobile/android
         env:
           GRADLE_OPTS: -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
@@ -104,17 +100,15 @@ jobs:
           ./gradlew --no-daemon --stacktrace \
             :app:testDebugUnitTest \
             :app:assembleDebug \
-            :app:assembleM3e \
             :app:lintDebug
 
-      - name: Upload APKs, test results, and lint report
+      - name: Upload APK, test results, and lint report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: unit-lint-${{ needs.read-config.outputs.safe_ref }}-run${{ github.run_number }}
           path: |
             lody/apps/mobile/android/app/build/outputs/apk/debug/*.apk
-            lody/apps/mobile/android/app/build/outputs/apk/m3e/*.apk
             lody/apps/mobile/android/app/build/test-results/testDebugUnitTest/*.xml
             lody/apps/mobile/android/app/build/reports/lint-results-debug.txt
             lody/apps/mobile/android/app/build/reports/lint-results-debug.xml
