@@ -220,7 +220,7 @@ jobs:
           profile: pixel_6
           disable-animations: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: adb shell settings put secure show_ime_with_hard_keyboard 1 && adb logcat -c && cd lody/apps/mobile/android && (GRADLE_OPTS='-Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"' ./gradlew --no-daemon --stacktrace :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=${{ needs.read-config.outputs.emulator_test_class }}; RC=$?; adb logcat -b crash -d > app/build/crash-logcat.txt || true; exit $RC)
+          script: adb shell settings put secure show_ime_with_hard_keyboard 1 && adb logcat -c && cd lody/apps/mobile/android && (RC=0; for T in ${{ needs.read-config.outputs.emulator_test_class }}; do GRADLE_OPTS='-Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"' ./gradlew --no-daemon --stacktrace :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="$T" || { RC=$?; break; }; done; adb logcat -b crash -d > app/build/crash-logcat.txt || true; exit $RC)
 
       - name: Upload emulator test results
         if: always()
