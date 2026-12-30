@@ -13,6 +13,10 @@ jobs:
       safe_ref: ${{ steps.cfg.outputs.safe_ref }}
       run_emulator: ${{ steps.cfg.outputs.run_emulator }}
       emulator_test_class: ${{ steps.cfg.outputs.emulator_test_class }}
+      unit_test_filter: ${{ steps.cfg.outputs.unit_test_filter }}
+      skip_runtime_test: ${{ steps.cfg.outputs.skip_runtime_test }}
+      skip_assemble: ${{ steps.cfg.outputs.skip_assemble }}
+      skip_lint: ${{ steps.cfg.outputs.skip_lint }}
     steps:
       - uses: actions/checkout@v4
       - id: cfg
@@ -25,7 +29,11 @@ jobs:
           echo "safe_ref=${SAFE_REF}" >> "$GITHUB_OUTPUT"
           echo "run_emulator=${RUN_EMULATOR:-false}" >> "$GITHUB_OUTPUT"
           echo "emulator_test_class=${EMULATOR_TEST_CLASS:-app.lody.android.create.ComposerAttachmentImeDeviceTest}" >> "$GITHUB_OUTPUT"
-          echo "Resolved TARGET_REF=${TARGET_REF} RUN_EMULATOR=${RUN_EMULATOR:-false}"
+          echo "unit_test_filter=${UNIT_TEST_FILTER:-}" >> "$GITHUB_OUTPUT"
+          echo "skip_runtime_test=${SKIP_RUNTIME_TEST:-false}" >> "$GITHUB_OUTPUT"
+          echo "skip_assemble=${SKIP_ASSEMBLE:-false}" >> "$GITHUB_OUTPUT"
+          echo "skip_lint=${SKIP_LINT:-false}" >> "$GITHUB_OUTPUT"
+          echo "Resolved TARGET_REF=${TARGET_REF} UNIT_TEST_FILTER=${UNIT_TEST_FILTER:-<all>} RUN_EMULATOR=${RUN_EMULATOR:-false}"
 
   unit-and-lint:
     needs: read-config
@@ -86,21 +94,40 @@ jobs:
             lody/apps/mobile/android/gradle/libs.versions.toml
             lody/apps/mobile/android/gradle/wrapper/gradle-wrapper.properties
 
-      - name: Install and test Android JS runtime
+      - name: Install Android JS runtime dependencies
         working-directory: lody/apps/mobile/android/runtime
-        run: |
-          npm ci
-          npm test
+        run: npm ci
 
-      - name: Run Gradle unit tests, assemble Debug APK, and Lint
+      - name: Run Android JS runtime tests
+        if: needs.read-config.outputs.skip_runtime_test != 'true'
+        working-directory: lody/apps/mobile/android/runtime
+        run: npm test
+
+      - name: Run Gradle JVM unit tests
         working-directory: lody/apps/mobile/android
         env:
           GRADLE_OPTS: -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
+          UNIT_TEST_FILTER: ${{ needs.read-config.outputs.unit_test_filter }}
         run: |
-          ./gradlew --no-daemon --stacktrace \
-            :app:testDebugUnitTest \
-            :app:assembleDebug \
-            :app:lintDebug
+          if [ -n "$UNIT_TEST_FILTER" ]; then
+            ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest --tests "$UNIT_TEST_FILTER"
+          else
+            ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest
+          fi
+
+      - name: Assemble Debug APK
+        if: needs.read-config.outputs.skip_assemble != 'true'
+        working-directory: lody/apps/mobile/android
+        env:
+          GRADLE_OPTS: -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
+        run: ./gradlew --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Run Android Lint
+        if: needs.read-config.outputs.skip_lint != 'true'
+        working-directory: lody/apps/mobile/android
+        env:
+          GRADLE_OPTS: -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
+        run: ./gradlew --no-daemon --stacktrace :app:lintDebug
 
       - name: Upload APK, test results, and lint report
         if: always()
